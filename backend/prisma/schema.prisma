@@ -1,0 +1,362 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum InteractionType {
+  VIEW
+  SEARCH
+  CLICK
+  ENROLL
+  START_LESSON
+  COMPLETE_LESSON
+  COMPLETE_COURSE
+  RATE
+  WISHLIST_ADD
+  WISHLIST_REMOVE
+  RECOMMENDATION_IMPRESSION
+  RECOMMENDATION_CLICK
+  RECOMMENDATION_ENROLL
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(STUDENT)
+  bio          String?
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  courses      Course[]       @relation("InstructorCourses")
+  enrollments  Enrollment[]
+  progress     Progress[]
+  ratings      Rating[]
+  skills       UserSkill[]
+  interactions Interaction[]
+  wishlists    Wishlist[]
+  quizAttempts QuizAttempt[]
+  goals        LearningGoal[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model Course {
+  id           String       @id @default(uuid())
+  title        String
+  slug         String       @unique
+  description  String       @db.Text
+  category     String
+  thumbnailUrl String?
+  difficulty   Difficulty   @default(BEGINNER)
+  status       CourseStatus @default(DRAFT)
+  instructorId String
+  publishedAt  DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  instructor User @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  lessons      Lesson[]
+  enrollments  Enrollment[]
+  ratings      Rating[]
+  skills       CourseSkill[]
+  interactions Interaction[]
+  wishlists    Wishlist[]
+
+  @@index([instructorId])
+  @@index([category])
+  @@index([status, difficulty])
+  @@map("courses")
+}
+
+model Lesson {
+  id          String   @id @default(uuid())
+  courseId    String
+  title       String
+  description String?  @db.Text
+  content     String?  @db.Text
+  videoUrl    String?
+  resourceUrl String?
+  duration    Int      @default(0)
+  position    Int
+  isPreview   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course       Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progress     Progress[]
+  interactions Interaction[]
+  quiz         Quiz?
+
+  @@unique([courseId, position])
+  @@map("lessons")
+}
+
+model Enrollment {
+  id          String           @id @default(uuid())
+  userId      String
+  courseId    String
+  status      EnrollmentStatus @default(ACTIVE)
+  enrolledAt  DateTime         @default(now())
+  completedAt DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId, status])
+  @@map("enrollments")
+}
+
+model Progress {
+  id           String    @id @default(uuid())
+  userId       String
+  lessonId     String
+  completed    Boolean   @default(false)
+  watchTime    Int       @default(0)
+  lastPosition Int       @default(0)
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([lessonId, completed])
+  @@map("progress")
+}
+
+model Rating {
+  id        String   @id @default(uuid())
+  userId    String
+  courseId  String
+  score     Int
+  review    String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId, score])
+  @@map("ratings")
+}
+
+model Skill {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+
+  users   UserSkill[]
+  courses CourseSkill[]
+  goals   GoalSkill[]
+
+  @@map("skills")
+}
+
+model UserSkill {
+  userId      String
+  skillId     String
+  proficiency Difficulty?
+  interested  Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([userId, skillId])
+  @@index([skillId])
+  @@map("user_skills")
+}
+
+model CourseSkill {
+  courseId String
+  skillId  String
+  weight   Float  @default(1)
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  skill  Skill  @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, skillId])
+  @@index([skillId])
+  @@map("course_skills")
+}
+
+model Interaction {
+  id        String          @id @default(uuid())
+  userId    String
+  courseId  String?
+  lessonId  String?
+  type      InteractionType
+  metadata  Json?
+  createdAt DateTime        @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  lesson Lesson? @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, type])
+  @@index([courseId, type])
+  @@index([lessonId])
+  @@index([createdAt])
+  @@index([type, createdAt])
+  @@map("interactions")
+}
+
+model Wishlist {
+  id        String   @id @default(uuid())
+  userId    String
+  courseId  String
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId])
+  @@map("wishlists")
+}
+
+model Quiz {
+  id           String   @id @default(uuid())
+  lessonId     String   @unique
+  title        String
+  passingScore Int      @default(60)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  lesson    Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id            String   @id @default(uuid())
+  quizId        String
+  question      String   @db.Text
+  options       String[]
+  correctAnswer Int
+  explanation   String?
+  position      Int      @default(0)
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizAttempt {
+  id             String   @id @default(uuid())
+  userId         String
+  quizId         String
+  score          Float
+  passed         Boolean
+  answers        Json
+  totalQuestions Int
+  correctAnswers Int
+  submittedAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([userId, quizId, passed])
+  @@index([submittedAt])
+  @@map("quiz_attempts")
+}
+
+model LearningGoal {
+  id          String   @id @default(uuid())
+  userId      String
+  title       String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills GoalSkill[]
+
+  @@index([userId])
+  @@map("learning_goals")
+}
+
+model GoalSkill {
+  goalId  String
+  skillId String
+
+  goal  LearningGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  skill Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([goalId, skillId])
+  @@index([skillId])
+  @@map("goal_skills")
+}
+
+model AnalyticsSnapshot {
+  id                String   @id @default(uuid())
+  date              DateTime @unique @db.Date
+  totalStudents     Int
+  totalCourses      Int
+  activeLearners    Int
+  totalEnrollments  Int
+  completionRate    Float
+  quizPassRate      Float
+  averageQuizScore  Float
+  averageRating     Float
+  recommendationCTR Float
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("analytics_snapshots")
+}
+
+model JobExecution {
+  id          String    @id @default(uuid())
+  jobName     String
+  status      String
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  error       String?   @db.Text
+
+  @@index([jobName, startedAt])
+  @@map("job_executions")
+}
